@@ -529,3 +529,99 @@ export const getBookingDetails = async (req, res, next) => {
     next(error);
   }
 };
+
+export const updateBookingStatus = async (req, res, next) => {
+  try {
+    const { bookingId } = req.params;
+    const { status, note = "" } = req.body;
+
+    const allowedStatuses = [
+      "pending",
+      "confirmed",
+      "assigned",
+      "in-progress",
+      "completed",
+      "cancelled",
+    ];
+
+    if (!mongoose.Types.ObjectId.isValid(bookingId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid booking ID",
+      });
+    }
+
+    if (!allowedStatuses.includes(status)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid booking status",
+      });
+    }
+
+    const booking = await Booking.findById(bookingId);
+
+    if (!booking) {
+      return res.status(404).json({
+        success: false,
+        message: "Booking not found",
+      });
+    }
+
+    const isAdmin = req.user.role === "admin";
+
+    const isAssignedProfessional =
+      req.user.role === "professional" &&
+      booking.professional?.toString() === req.user._id.toString();
+
+    if (!isAdmin && !isAssignedProfessional) {
+      return res.status(403).json({
+        success: false,
+        message: "You are not authorized to update this booking",
+      });
+    }
+
+    const transitions = {
+      pending: ["confirmed", "assigned", "cancelled"],
+      confirmed: ["assigned", "cancelled"],
+      assigned: ["in-progress", "cancelled"],
+      "in-progress": ["completed", "cancelled"],
+      completed: [],
+      cancelled: [],
+    };
+
+    if (!transitions[booking.status].includes(status)) {
+      return res.status(400).json({
+        success: false,
+        message: `Cannot change booking from ${booking.status} to ${status}`,
+      });
+    }
+
+    if (
+      isAssignedProfessional &&
+      !["in-progress", "completed"].includes(status)
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: "Professionals can only update service progress",
+      });
+    }
+
+    booking.status = status;
+
+    booking.statusHistory.push({
+      status,
+      note: note.trim() || `Booking status updated to ${status}`,
+      changedAt: new Date(),
+    });
+
+    await booking.save();
+
+    return res.status(200).json({
+      success: true,
+      message: "Booking status updated successfully",
+      booking,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
