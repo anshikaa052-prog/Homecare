@@ -3,8 +3,11 @@ import express from "express";
 import dotenv from "dotenv";
 import cors from "cors";
 import connectDB from "./config/db.js";
+
 import authRoutes from "./routes/authRoutes.js";
 import subscriptionRoutes from "./routes/subscriptionRoutes.js";
+import paymentRoutes from "./routes/paymentRoutes.js";
+import bookingRoutes from "./routes/bookingRoutes.js";
 
 import {
   notFound,
@@ -15,7 +18,6 @@ dotenv.config();
 
 const app = express();
 
-// Global Middleware
 app.use(cors());
 app.use(express.json());
 
@@ -31,6 +33,8 @@ app.get("/", (req, res) => {
 // API Routes
 app.use("/api/auth", authRoutes);
 app.use("/api/subscriptions", subscriptionRoutes);
+app.use("/api/payments", paymentRoutes);
+app.use("/api/bookings", bookingRoutes);
 
 // Error Handling Middleware
 app.use(notFound);

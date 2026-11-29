@@ -1,6 +1,34 @@
 
 import mongoose from "mongoose";
 
+const statusHistorySchema = new mongoose.Schema(
+  {
+    status: {
+      type: String,
+      enum: [
+        "pending",
+        "confirmed",
+        "assigned",
+        "in-progress",
+        "completed",
+        "cancelled",
+      ],
+      required: true,
+    },
+
+    note: {
+      type: String,
+      default: "",
+    },
+
+    changedAt: {
+      type: Date,
+      default: Date.now,
+    },
+  },
+  { _id: false }
+);
+
 const bookingSchema = new mongoose.Schema(
   {
     customer: {
@@ -49,6 +77,41 @@ const bookingSchema = new mongoose.Schema(
       required: true,
     },
 
+    isEmergency: {
+      type: Boolean,
+      default: false,
+    },
+
+    priority: {
+      type: String,
+      enum: ["normal", "high"],
+      default: "normal",
+    },
+
+    servicePrice: {
+      type: Number,
+      required: true,
+      min: 0,
+    },
+
+    emergencyDiscountPercent: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+
+    emergencyDiscountAmount: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+
+    finalAmount: {
+      type: Number,
+      required: true,
+      min: 0,
+    },
+
     status: {
       type: String,
       enum: [
@@ -60,6 +123,11 @@ const bookingSchema = new mongoose.Schema(
         "cancelled",
       ],
       default: "pending",
+    },
+
+    statusHistory: {
+      type: [statusHistorySchema],
+      default: [],
     },
   },
   {

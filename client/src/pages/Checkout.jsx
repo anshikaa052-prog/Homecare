@@ -1,42 +1,13 @@
 
 import { useState } from "react";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 
 const plans = [
-  {
-    plan: "basic",
-    billingPeriod: "month",
-    name: "Basic",
-    price: 499,
-    duration: "Monthly",
-  },
-  {
-    plan: "standard",
-    billingPeriod: "month",
-    name: "Standard",
-    price: 999,
-    duration: "Monthly",
-  },
-  {
-    plan: "standard",
-    billingPeriod: "quarter",
-    name: "Standard",
-    price: 2699,
-    duration: "Quarterly",
-  },
-  {
-    plan: "premium",
-    billingPeriod: "year",
-    name: "Premium",
-    price: 9999,
-    duration: "Yearly",
-  },
+  { plan: "basic", billingPeriod: "month", name: "Basic", price: 499, duration: "Monthly" },
+  { plan: "standard", billingPeriod: "month", name: "Standard", price: 999, duration: "Monthly" },
+  { plan: "standard", billingPeriod: "quarter", name: "Standard", price: 2699, duration: "Quarterly" },
+  { plan: "premium", billingPeriod: "year", name: "Premium", price: 9999, duration: "Yearly" },
 ];
 
 const initialAddress = {
@@ -47,338 +18,712 @@ const initialAddress = {
   pincode: "",
 };
 
+const initialCard = {
+  holderName: "",
+  cardNumber: "",
+  expiry: "",
+  cvv: "",
+};
+
+const banks = [
+  "State Bank of India",
+  "HDFC Bank",
+  "ICICI Bank",
+  "Axis Bank",
+  "Punjab National Bank",
+];
+
+const paymentMethods = [
+  { id: "upi", name: "UPI", description: "Pay using your UPI ID" },
+  { id: "card", name: "Credit / Debit Card", description: "Pay using your card" },
+  { id: "netbanking", name: "Net Banking", description: "Pay directly through your bank" },
+];
+
 function Checkout() {
   const [step, setStep] = useState(1);
   const [selectedPlan, setSelectedPlan] = useState(null);
   const [address, setAddress] = useState(initialAddress);
 
-  const handleAddressChange = (e) => {
-    setAddress({
-      ...address,
-      [e.target.name]: e.target.value,
-    });
-  };
+  const [paymentMethod, setPaymentMethod] = useState("");
+  const [upiId, setUpiId] = useState("");
+  const [upiError, setUpiError] = useState("");
+  const [upiValidated, setUpiValidated] = useState(false);
 
-  const handleAddressSubmit = (e) => {
-    e.preventDefault();
-    setStep(3);
-  };
+  const [card, setCard] = useState(initialCard);
+  const [cardError, setCardError] = useState("");
+  const [cardValidated, setCardValidated] = useState(false);
+
+  const [selectedBank, setSelectedBank] = useState("");
+
+  const [isProcessing, setIsProcessing] = useState(false);
+  const [paymentResult, setPaymentResult] = useState("");
+  const [transactionId, setTransactionId] = useState("");
+  const [simulateFailure, setSimulateFailure] = useState(false);
 
   const gst = selectedPlan ? selectedPlan.price * 0.18 : 0;
   const total = selectedPlan ? selectedPlan.price + gst : 0;
 
-  const formatPrice = (amount) =>
-    amount.toLocaleString("en-IN", {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    });
+  const selectedPaymentName =
+    paymentMethods.find((method) => method.id === paymentMethod)?.name || "";
+
+  const paymentDetails =
+    paymentMethod === "upi"
+      ? upiId
+      : paymentMethod === "card"
+        ? `Card ending in ${card.cardNumber.slice(-4)}`
+        : selectedBank;
+
+  const handleAddressChange = (e) => {
+    setAddress({ ...address, [e.target.name]: e.target.value });
+  };
+
+  const handleUpiChange = (e) => {
+    setUpiId(e.target.value);
+    setUpiValidated(false);
+    setUpiError("");
+  };
+
+  const validateUpi = () => {
+    const upiRegex = /^[a-zA-Z0-9._-]+@[a-zA-Z0-9.-]+$/;
+
+    if (!upiRegex.test(upiId.trim())) {
+      setUpiError("Please enter a valid UPI ID.");
+      setUpiValidated(false);
+      return;
+    }
+
+    setUpiError("");
+    setUpiValidated(true);
+  };
+
+  const handleCardChange = (e) => {
+    const { name, value } = e.target;
+    let updatedValue = value;
+
+    if (name === "cardNumber") {
+      updatedValue = value.replace(/\D/g, "").slice(0, 16);
+    }
+
+    if (name === "cvv") {
+      updatedValue = value.replace(/\D/g, "").slice(0, 3);
+    }
+
+    if (name === "expiry") {
+      const digits = value.replace(/\D/g, "").slice(0, 4);
+      updatedValue =
+        digits.length > 2
+          ? `${digits.slice(0, 2)}/${digits.slice(2)}`
+          : digits;
+    }
+
+    setCard({ ...card, [name]: updatedValue });
+    setCardValidated(false);
+    setCardError("");
+  };
+
+  const validateCard = () => {
+    const nameRegex = /^[a-zA-Z ]+$/;
+    const expiryRegex = /^(0[1-9]|1[0-2])\/\d{2}$/;
+
+    if (!nameRegex.test(card.holderName.trim())) {
+      setCardError("Please enter a valid cardholder name.");
+      return;
+    }
+
+    if (card.cardNumber.length !== 16) {
+      setCardError("Card number must contain 16 digits.");
+      return;
+    }
+
+    if (!expiryRegex.test(card.expiry)) {
+      setCardError("Please enter expiry in MM/YY format.");
+      return;
+    }
+
+    const [month, year] = card.expiry.split("/");
+    const expiryDate = new Date(2000 + Number(year), Number(month));
+    const currentDate = new Date();
+
+    currentDate.setDate(1);
+    currentDate.setHours(0, 0, 0, 0);
+
+    if (expiryDate <= currentDate) {
+      setCardError("Card has expired. Please enter a valid expiry date.");
+      return;
+    }
+
+    if (card.cvv.length !== 3) {
+      setCardError("CVV must contain 3 digits.");
+      return;
+    }
+
+    setCardError("");
+    setCardValidated(true);
+  };
+
+  const selectPaymentMethod = (method) => {
+    setPaymentMethod(method);
+    setUpiError("");
+    setUpiValidated(false);
+    setCardError("");
+    setCardValidated(false);
+    setSelectedBank("");
+    setPaymentResult("");
+  };
+
+  const canContinuePayment =
+    (paymentMethod === "upi" && upiValidated) ||
+    (paymentMethod === "card" && cardValidated) ||
+    (paymentMethod === "netbanking" && selectedBank !== "");
+
+  const handleContinue = () => {
+    if (step < 4) {
+      setStep(step + 1);
+      return;
+    }
+
+    if (step === 4 && canContinuePayment) {
+      setIsProcessing(true);
+      setPaymentResult("");
+
+      setTimeout(() => {
+        setTransactionId(`HC${Date.now()}`);
+        setIsProcessing(false);
+        setPaymentResult(simulateFailure ? "failed" : "success");
+      }, 2000);
+    }
+  };
+
+  const backToPayment = () => {
+    setPaymentResult("");
+    setTransactionId("");
+    setSimulateFailure(false);
+  };
+
+  if (isProcessing) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background px-4">
+        <Card className="w-full max-w-md text-center">
+          <CardContent className="space-y-5 py-12">
+            <div className="mx-auto h-12 w-12 animate-spin rounded-full border-4 border-muted border-t-primary" />
+            <h2 className="text-2xl font-bold">Processing Payment...</h2>
+            <p className="text-muted-foreground">
+              Please wait while we process your dummy payment.
+            </p>
+            <p className="font-semibold">Amount: ₹{total.toFixed(2)}</p>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
+  if (paymentResult === "failed") {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background px-4 py-10">
+        <Card className="w-full max-w-md text-center">
+          <CardHeader>
+            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-red-100 text-4xl font-bold text-red-600">
+              ✕
+            </div>
+
+            <CardTitle className="pt-3 text-2xl text-red-600">
+              Payment Failed!
+            </CardTitle>
+
+            <p className="text-sm text-muted-foreground">
+              Sorry, your dummy payment could not be completed.
+            </p>
+          </CardHeader>
+
+          <CardContent className="space-y-4">
+            <div className="rounded-lg border p-4 text-left">
+              <div className="flex justify-between py-2">
+                <span className="text-muted-foreground">Payment Status</span>
+                <span className="font-semibold text-red-600">Failed</span>
+              </div>
+
+              <div className="flex justify-between py-2">
+                <span className="text-muted-foreground">Plan</span>
+                <span className="font-semibold">
+                  {selectedPlan.name} ({selectedPlan.duration})
+                </span>
+              </div>
+
+              <div className="flex justify-between py-2">
+                <span className="text-muted-foreground">Payment Method</span>
+                <span className="font-semibold">{selectedPaymentName}</span>
+              </div>
+
+              <div className="flex justify-between py-2">
+                <span className="text-muted-foreground">Amount</span>
+                <span className="font-bold">₹{total.toFixed(2)}</span>
+              </div>
+            </div>
+
+            <div className="rounded-lg bg-red-50 p-4 text-left">
+              <p className="font-semibold text-red-700">Failure Reason</p>
+              <p className="mt-1 text-sm text-red-600">
+                Your payment was declined in this demo simulation.
+                Please try again.
+              </p>
+            </div>
+
+            <div className="rounded-lg bg-muted/50 p-3">
+              <p className="text-sm text-muted-foreground">
+                Dummy Transaction Reference
+              </p>
+              <p className="mt-1 break-all font-semibold">{transactionId}</p>
+            </div>
+
+            <p className="text-xs text-muted-foreground">
+              This is a simulated failure. No real payment was attempted
+              and no money was charged.
+            </p>
+
+            <Button className="w-full" onClick={backToPayment}>
+              Retry Payment
+            </Button>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
+  if (paymentResult === "success") {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background px-4 py-10">
+        <Card className="w-full max-w-md text-center">
+          <CardHeader>
+            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-green-100 text-4xl font-bold text-green-600">
+              ✓
+            </div>
+
+            <CardTitle className="pt-3 text-2xl">
+              Payment Successful!
+            </CardTitle>
+
+            <p className="text-sm text-muted-foreground">
+              Your dummy payment was completed successfully.
+            </p>
+          </CardHeader>
+
+          <CardContent className="space-y-4">
+            <div className="rounded-lg border p-4 text-left">
+              <div className="flex justify-between py-2">
+                <span className="text-muted-foreground">Payment Status</span>
+                <span className="font-semibold text-green-600">Successful</span>
+              </div>
+
+              <div className="flex justify-between py-2">
+                <span className="text-muted-foreground">Plan</span>
+                <span className="font-semibold">
+                  {selectedPlan.name} ({selectedPlan.duration})
+                </span>
+              </div>
+
+              <div className="flex justify-between py-2">
+                <span className="text-muted-foreground">Payment Method</span>
+                <span className="font-semibold">{selectedPaymentName}</span>
+              </div>
+
+              <div className="flex justify-between gap-3 py-2">
+                <span className="text-muted-foreground">Payment Details</span>
+                <span className="text-right font-semibold">{paymentDetails}</span>
+              </div>
+
+              <div className="flex justify-between border-t py-3">
+                <span className="font-semibold">Total Amount</span>
+                <span className="font-bold">₹{total.toFixed(2)}</span>
+              </div>
+            </div>
+
+            <div className="rounded-lg bg-muted/50 p-3">
+              <p className="text-sm text-muted-foreground">
+                Dummy Transaction ID
+              </p>
+              <p className="mt-1 break-all font-semibold">{transactionId}</p>
+            </div>
+
+            <p className="text-xs text-muted-foreground">
+              This is a payment simulation only. No real money was charged
+              and no subscription has been activated.
+            </p>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-background px-4 py-10">
-      <div className="mx-auto max-w-5xl">
-        <h1 className="mb-6 text-3xl font-bold">Checkout</h1>
+      <div className="mx-auto max-w-2xl">
+        <h1 className="mb-2 text-center text-3xl font-bold">Checkout</h1>
 
-        {/* Checkout Steps */}
-        <div className="mb-8 flex flex-wrap items-center gap-3 text-sm font-medium">
-          {["Plan", "Address", "Review", "Pay"].map((label, index) => (
-            <div key={label} className="flex items-center gap-2">
-              <span
-                className={`flex h-8 w-8 items-center justify-center rounded-full ${
-                  step === index + 1
-                    ? "bg-primary text-primary-foreground"
-                    : step > index + 1
-                    ? "bg-green-600 text-white"
-                    : "bg-muted text-muted-foreground"
-                }`}
-              >
-                {index + 1}
-              </span>
-              <span>{label}</span>
+        <p className="mb-8 text-center text-muted-foreground">
+          Complete your subscription purchase
+        </p>
+
+        <div className="mb-8 flex justify-between gap-2 text-sm">
+          {["Plan", "Address", "Review", "Payment"].map((item, index) => (
+            <div
+              key={item}
+              className={`flex-1 border-b-2 pb-2 text-center ${
+                step >= index + 1
+                  ? "border-primary font-semibold text-primary"
+                  : "border-muted text-muted-foreground"
+              }`}
+            >
+              {index + 1}. {item}
             </div>
           ))}
         </div>
 
-        {/* Step 1: Plan Selection */}
-        {step === 1 && (
-          <>
-            <h2 className="mb-6 text-xl font-semibold">
-              Choose Your Plan
-            </h2>
+        <Card>
+          <CardHeader>
+            <CardTitle>
+              {step === 1 && "Select Your Plan"}
+              {step === 2 && "Service Address"}
+              {step === 3 && "Review Your Order"}
+              {step === 4 && "Choose Payment Method"}
+            </CardTitle>
+          </CardHeader>
 
-            <div className="grid gap-5 sm:grid-cols-2">
-              {plans.map((plan) => {
-                const isSelected =
-                  selectedPlan?.plan === plan.plan &&
-                  selectedPlan?.billingPeriod === plan.billingPeriod;
-
-                return (
-                  <Card
+          <CardContent className="space-y-5">
+            {step === 1 && (
+              <div className="space-y-3">
+                {plans.map((plan) => (
+                  <button
                     key={`${plan.plan}-${plan.billingPeriod}`}
+                    type="button"
                     onClick={() => setSelectedPlan(plan)}
-                    className={`cursor-pointer transition-all ${
-                      isSelected
-                        ? "border-2 border-primary shadow-md"
-                        : "hover:border-primary/50"
+                    className={`w-full rounded-lg border p-4 text-left transition ${
+                      selectedPlan === plan
+                        ? "border-primary bg-primary/5"
+                        : "border-border"
                     }`}
                   >
-                    <CardHeader>
-                      <CardTitle className="flex justify-between">
-                        {plan.name}
-                        {isSelected && (
-                          <span className="text-sm text-primary">
-                            Selected
-                          </span>
-                        )}
-                      </CardTitle>
-                    </CardHeader>
+                    <div className="flex justify-between gap-2">
+                      <div>
+                        <p className="font-semibold">{plan.name}</p>
+                        <p className="text-sm text-muted-foreground">
+                          {plan.duration}
+                        </p>
+                      </div>
+                      <p className="font-bold">₹{plan.price}</p>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
 
-                    <CardContent>
-                      <p className="text-3xl font-bold">
-                        ₹{plan.price.toLocaleString("en-IN")}
-                      </p>
-                      <p className="mt-1 text-sm text-muted-foreground">
-                        {plan.duration}
-                      </p>
-                    </CardContent>
-                  </Card>
-                );
-              })}
-            </div>
+            {step === 2 && (
+              <div className="space-y-4">
+                <input
+                  name="name"
+                  value={address.name}
+                  onChange={handleAddressChange}
+                  placeholder="Full Name"
+                  className="w-full rounded-md border bg-background p-3"
+                />
 
-            <div className="mt-8 flex justify-end">
-              <Button
-                disabled={!selectedPlan}
-                onClick={() => setStep(2)}
-              >
-                Continue
-              </Button>
-            </div>
-          </>
-        )}
+                <input
+                  name="phone"
+                  value={address.phone}
+                  onChange={handleAddressChange}
+                  placeholder="Phone Number"
+                  maxLength={10}
+                  className="w-full rounded-md border bg-background p-3"
+                />
 
-        {/* Step 2: Address */}
-        {step === 2 && (
-          <>
-            <h2 className="mb-6 text-xl font-semibold">
-              Service Address
-            </h2>
+                <textarea
+                  name="address"
+                  value={address.address}
+                  onChange={handleAddressChange}
+                  placeholder="Complete Address"
+                  className="w-full rounded-md border bg-background p-3"
+                  rows={3}
+                />
 
-            <Card>
-              <CardContent className="pt-6">
-                <form
-                  onSubmit={handleAddressSubmit}
-                  className="space-y-4"
+                <select
+                  name="city"
+                  value={address.city}
+                  onChange={handleAddressChange}
+                  className="w-full rounded-md border bg-background p-3"
                 >
-                  <div>
-                    <label className="mb-1 block text-sm font-medium">
-                      Full Name
-                    </label>
-                    <input
-                      name="name"
-                      value={address.name}
-                      onChange={handleAddressChange}
-                      required
-                      className="w-full rounded-md border bg-background px-3 py-2"
-                      placeholder="Enter your full name"
-                    />
+                  <option value="">Select City</option>
+                  <option value="Delhi">Delhi</option>
+                  <option value="Agra">Agra</option>
+                  <option value="Lucknow">Lucknow</option>
+                </select>
+
+                <input
+                  name="pincode"
+                  value={address.pincode}
+                  onChange={handleAddressChange}
+                  placeholder="Pincode"
+                  maxLength={6}
+                  className="w-full rounded-md border bg-background p-3"
+                />
+              </div>
+            )}
+
+            {step === 3 && selectedPlan && (
+              <div className="space-y-4">
+                <div className="rounded-lg border p-4">
+                  <h3 className="mb-3 font-semibold">Selected Plan</h3>
+                  <div className="flex justify-between">
+                    <span>{selectedPlan.name} ({selectedPlan.duration})</span>
+                    <span>₹{selectedPlan.price}</span>
+                  </div>
+                </div>
+
+                <div className="rounded-lg border p-4">
+                  <h3 className="mb-3 font-semibold">Service Address</h3>
+                  <p>{address.name}</p>
+                  <p>{address.phone}</p>
+                  <p>{address.address}</p>
+                  <p>{address.city} - {address.pincode}</p>
+                </div>
+
+                <div className="space-y-2 rounded-lg border p-4">
+                  <div className="flex justify-between">
+                    <span>Plan Price</span>
+                    <span>₹{selectedPlan.price.toFixed(2)}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>GST (18%)</span>
+                    <span>₹{gst.toFixed(2)}</span>
+                  </div>
+                  <div className="flex justify-between border-t pt-3 font-bold">
+                    <span>Total Amount</span>
+                    <span>₹{total.toFixed(2)}</span>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {step === 4 && (
+              <div className="space-y-5">
+                <div className="rounded-lg border bg-muted/30 p-4">
+                  <div className="flex justify-between">
+                    <span className="font-medium">{selectedPlan?.name} Plan</span>
+                    <span>₹{selectedPlan?.price}</span>
                   </div>
 
-                  <div>
-                    <label className="mb-1 block text-sm font-medium">
-                      Phone Number
-                    </label>
-                    <input
-                      name="phone"
-                      type="tel"
-                      value={address.phone}
-                      onChange={handleAddressChange}
-                      required
-                      pattern="[0-9]{10}"
-                      maxLength={10}
-                      className="w-full rounded-md border bg-background px-3 py-2"
-                      placeholder="10-digit mobile number"
-                    />
+                  <div className="mt-2 flex justify-between text-sm text-muted-foreground">
+                    <span>Including GST</span>
+                    <span>₹{total.toFixed(2)}</span>
                   </div>
 
-                  <div>
-                    <label className="mb-1 block text-sm font-medium">
-                      Complete Address
-                    </label>
-                    <textarea
-                      name="address"
-                      value={address.address}
-                      onChange={handleAddressChange}
-                      required
-                      rows={3}
-                      className="w-full rounded-md border bg-background px-3 py-2"
-                      placeholder="House number, street, area"
-                    />
+                  <div className="mt-3 flex justify-between border-t pt-3 font-bold">
+                    <span>Payable Amount</span>
+                    <span>₹{total.toFixed(2)}</span>
                   </div>
+                </div>
 
-                  <div>
-                    <label className="mb-1 block text-sm font-medium">
-                      City
-                    </label>
-                    <select
-                      name="city"
-                      value={address.city}
-                      onChange={handleAddressChange}
-                      required
-                      className="w-full rounded-md border bg-background px-3 py-2"
+                <div className="space-y-3">
+                  {paymentMethods.map((method) => (
+                    <button
+                      key={method.id}
+                      type="button"
+                      onClick={() => selectPaymentMethod(method.id)}
+                      className={`w-full rounded-lg border p-4 text-left ${
+                        paymentMethod === method.id
+                          ? "border-primary bg-primary/5"
+                          : "border-border"
+                      }`}
                     >
-                      <option value="">Select city</option>
-                      <option value="Delhi">Delhi</option>
-                      <option value="Agra">Agra</option>
-                      <option value="Lucknow">Lucknow</option>
-                    </select>
-                  </div>
+                      <p className="font-semibold">{method.name}</p>
+                      <p className="text-sm text-muted-foreground">
+                        {method.description}
+                      </p>
+                    </button>
+                  ))}
+                </div>
 
-                  <div>
-                    <label className="mb-1 block text-sm font-medium">
-                      Pincode
-                    </label>
+                {paymentMethod === "upi" && (
+                  <div className="space-y-3 rounded-lg border p-4">
+                    <h3 className="font-semibold">Enter UPI ID</h3>
+
                     <input
-                      name="pincode"
-                      type="text"
-                      value={address.pincode}
-                      onChange={handleAddressChange}
-                      required
-                      pattern="[0-9]{6}"
-                      maxLength={6}
-                      className="w-full rounded-md border bg-background px-3 py-2"
-                      placeholder="6-digit pincode"
+                      value={upiId}
+                      onChange={handleUpiChange}
+                      placeholder="example@upi"
+                      className="w-full rounded-md border bg-background p-3"
                     />
-                  </div>
 
-                  <div className="flex justify-between pt-4">
+                    {upiError && (
+                      <p className="text-sm text-red-500">{upiError}</p>
+                    )}
+
+                    {upiValidated && (
+                      <p className="text-sm text-green-600">
+                        UPI ID validated successfully.
+                      </p>
+                    )}
+
+                    <Button type="button" onClick={validateUpi} className="w-full">
+                      Verify UPI ID
+                    </Button>
+                  </div>
+                )}
+
+                {paymentMethod === "card" && (
+                  <div className="space-y-3 rounded-lg border p-4">
+                    <h3 className="font-semibold">Card Details</h3>
+
+                    <input
+                      name="holderName"
+                      value={card.holderName}
+                      onChange={handleCardChange}
+                      placeholder="Cardholder Name"
+                      className="w-full rounded-md border bg-background p-3"
+                    />
+
+                    <input
+                      name="cardNumber"
+                      value={card.cardNumber}
+                      onChange={handleCardChange}
+                      placeholder="16-digit Card Number"
+                      inputMode="numeric"
+                      className="w-full rounded-md border bg-background p-3"
+                    />
+
+                    <div className="grid grid-cols-2 gap-3">
+                      <input
+                        name="expiry"
+                        value={card.expiry}
+                        onChange={handleCardChange}
+                        placeholder="MM/YY"
+                        maxLength={5}
+                        className="w-full rounded-md border bg-background p-3"
+                      />
+
+                      <input
+                        name="cvv"
+                        type="password"
+                        value={card.cvv}
+                        onChange={handleCardChange}
+                        placeholder="CVV"
+                        maxLength={3}
+                        autoComplete="off"
+                        className="w-full rounded-md border bg-background p-3"
+                      />
+                    </div>
+
+                    {cardError && (
+                      <p className="text-sm text-red-500">{cardError}</p>
+                    )}
+
+                    {cardValidated && (
+                      <p className="text-sm text-green-600">
+                        Card details validated successfully.
+                      </p>
+                    )}
+
                     <Button
                       type="button"
-                      variant="outline"
-                      onClick={() => setStep(1)}
+                      onClick={validateCard}
+                      className="w-full"
                     >
-                      Back
-                    </Button>
-
-                    <Button type="submit">
-                      Continue
+                      Validate Card
                     </Button>
                   </div>
-                </form>
-              </CardContent>
-            </Card>
-          </>
-        )}
+                )}
 
-        {/* Step 3: Review */}
-        {step === 3 && (
-          <div>
-            <h2 className="mb-6 text-xl font-semibold">
-              Review Your Order
-            </h2>
+                {paymentMethod === "netbanking" && (
+                  <div className="space-y-3 rounded-lg border p-4">
+                    <h3 className="font-semibold">Select Your Bank</h3>
 
-            <Card>
-              <CardHeader>
-                <CardTitle>Order Summary</CardTitle>
-              </CardHeader>
+                    <select
+                      value={selectedBank}
+                      onChange={(e) => setSelectedBank(e.target.value)}
+                      className="w-full rounded-md border bg-background p-3"
+                    >
+                      <option value="">Choose a bank</option>
+                      {banks.map((bank) => (
+                        <option key={bank} value={bank}>
+                          {bank}
+                        </option>
+                      ))}
+                    </select>
 
-              <CardContent className="space-y-4">
-                <div className="flex justify-between">
-                  <span>Plan</span>
-                  <span className="font-medium">
-                    {selectedPlan?.name} ({selectedPlan?.duration})
+                    {selectedBank && (
+                      <p className="text-sm text-green-600">
+                        {selectedBank} selected successfully.
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                <label className="flex cursor-pointer items-center gap-3 rounded-lg border border-dashed p-4 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={simulateFailure}
+                    onChange={(e) => setSimulateFailure(e.target.checked)}
+                    className="h-4 w-4"
+                  />
+                  <span>
+                    <span className="block font-semibold">
+                      Simulate Payment Failure
+                    </span>
+                    <span className="text-muted-foreground">
+                      Demo option to test the payment failure screen.
+                    </span>
                   </span>
-                </div>
+                </label>
 
-                <div className="flex justify-between">
-                  <span>Plan Price</span>
-                  <span>₹{formatPrice(selectedPlan.price)}</span>
-                </div>
-
-                <div className="flex justify-between">
-                  <span>GST (18%)</span>
-                  <span>₹{formatPrice(gst)}</span>
-                </div>
-
-                <div className="flex justify-between border-t pt-4 text-lg font-bold">
-                  <span>Total Amount</span>
-                  <span>₹{formatPrice(total)}</span>
-                </div>
-              </CardContent>
-            </Card>
-
-            <Card className="mt-5">
-              <CardHeader>
-                <CardTitle>Service Address</CardTitle>
-              </CardHeader>
-
-              <CardContent>
-                <p>{address.name}</p>
-                <p>{address.phone}</p>
-                <p>{address.address}</p>
-                <p>
-                  {address.city} - {address.pincode}
+                <p className="text-xs text-muted-foreground">
+                  Dummy payment only. No real transaction will be processed.
+                  Do not enter real card details.
                 </p>
-              </CardContent>
-            </Card>
+              </div>
+            )}
 
-            <div className="mt-6 flex justify-between">
-              <Button
-                variant="outline"
-                onClick={() => setStep(2)}
-              >
-                Back
-              </Button>
+            <div className="flex justify-between gap-3 pt-4">
+              {step > 1 && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setStep(step - 1)}
+                >
+                  Back
+                </Button>
+              )}
 
-              <Button onClick={() => setStep(4)}>
-                Continue to Pay
-              </Button>
+              {step < 4 && (
+                <Button
+                  type="button"
+                  className="ml-auto"
+                  disabled={
+                    (step === 1 && !selectedPlan) ||
+                    (step === 2 &&
+                      (!address.name.trim() ||
+                        !/^\d{10}$/.test(address.phone) ||
+                        !address.address.trim() ||
+                        !address.city ||
+                        !/^\d{6}$/.test(address.pincode))) ||
+                    (step === 3 && !selectedPlan)
+                  }
+                  onClick={handleContinue}
+                >
+                  Continue
+                </Button>
+              )}
+
+              {step === 4 && (
+                <Button
+                  type="button"
+                  className="ml-auto"
+                  disabled={!canContinuePayment}
+                  onClick={handleContinue}
+                >
+                  Pay ₹{total.toFixed(2)}
+                </Button>
+              )}
             </div>
-          </div>
-        )}
-
-        {/* Step 4: Pay */}
-        {step === 4 && (
-          <div>
-            <h2 className="mb-6 text-xl font-semibold">
-              Payment
-            </h2>
-
-            <Card>
-              <CardHeader>
-                <CardTitle>Complete Your Payment</CardTitle>
-              </CardHeader>
-
-              <CardContent className="space-y-4">
-                <p className="text-muted-foreground">
-                  Your order is ready for payment.
-                </p>
-
-                <div className="flex justify-between font-medium">
-                  <span>Selected Plan</span>
-                  <span>{selectedPlan?.name}</span>
-                </div>
-
-                <div className="flex justify-between text-lg font-bold">
-                  <span>Total Amount</span>
-                  <span>₹{formatPrice(total)}</span>
-                </div>
-
-                <p className="text-sm text-muted-foreground">
-                  Payment options will be available in the next step.
-                </p>
-
-                <div className="flex justify-start pt-4">
-                  <Button
-                    variant="outline"
-                    onClick={() => setStep(3)}
-                  >
-                    Back
-                  </Button>
-                </div>
-              </CardContent>
-            </Card>
-          </div>
-        )}
+          </CardContent>
+        </Card>
       </div>
     </div>
   );

@@ -6,7 +6,6 @@ export const createSubscription = async (req, res, next) => {
   try {
     const { plan, billingPeriod } = req.body;
 
-    // Validate required fields
     if (!plan || !billingPeriod) {
       return res.status(400).json({
         success: false,
@@ -14,7 +13,6 @@ export const createSubscription = async (req, res, next) => {
       });
     }
 
-    // Find selected active plan
     const selectedPlan = await Plan.findOne({
       plan,
       billingPeriod,
@@ -28,7 +26,6 @@ export const createSubscription = async (req, res, next) => {
       });
     }
 
-    // Check existing active subscription
     const existingSubscription = await Subscription.findOne({
       user: req.user._id,
       status: "active",
@@ -42,7 +39,6 @@ export const createSubscription = async (req, res, next) => {
       });
     }
 
-    // Calculate subscription dates
     const startDate = new Date();
     const endDate = new Date(startDate);
 
@@ -54,7 +50,6 @@ export const createSubscription = async (req, res, next) => {
       endDate.setFullYear(endDate.getFullYear() + 1);
     }
 
-    // Initialize usage counters
     const usage = {};
 
     for (const category of Object.keys(
@@ -63,7 +58,6 @@ export const createSubscription = async (req, res, next) => {
       usage[category] = 0;
     }
 
-    // Create subscription
     const subscription = await Subscription.create({
       user: req.user._id,
       plan: selectedPlan.plan,
@@ -78,6 +72,73 @@ export const createSubscription = async (req, res, next) => {
     return res.status(201).json({
       success: true,
       message: "Subscription created successfully",
+      subscription,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const getMySubscription = async (req, res, next) => {
+  try {
+    const subscription = await Subscription.findOne({
+      user: req.user._id,
+      status: "active",
+      endDate: { $gt: new Date() },
+    });
+
+    if (!subscription) {
+      return res.status(404).json({
+        success: false,
+        message: "No active subscription found",
+      });
+    }
+
+    const planDetails = await Plan.findOne({
+      plan: subscription.plan,
+      billingPeriod: subscription.billingPeriod,
+      isActive: true,
+    });
+
+    return res.status(200).json({
+      success: true,
+      subscription,
+      planDetails,
+      usage: Object.fromEntries(subscription.usage || []),
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// Cancel current active subscription
+export const cancelMySubscription = async (req, res, next) => {
+  try {
+    const subscription = await Subscription.findOneAndUpdate(
+      {
+        user: req.user._id,
+        status: "active",
+        endDate: { $gt: new Date() },
+      },
+      {
+        $set: { status: "cancelled" },
+      },
+      {
+        new: true,
+        runValidators: true,
+      }
+    );
+
+    if (!subscription) {
+      return res.status(404).json({
+        success: false,
+        message: "No active subscription found to cancel",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "Subscription cancelled successfully",
       subscription,
     });
   } catch (error) {
